@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TGC tree selector</title>
+<style>
+:root{--bg:#f5f6f4;--card:#fff;--ink:#1d2a22;--mut:#66726b;--line:#d9ded9;--acc:#2f7d4f;--accbg:#e3f2e8;--warn:#b4570a;--skin:#7a4fa3;--skinbg:#efe6f7}
+@media (prefers-color-scheme:dark){:root{--bg:#141a16;--card:#1d2620;--ink:#e6ece8;--mut:#92a097;--line:#33403a;--acc:#5fc487;--accbg:#21402d;--warn:#e8934a;--skin:#c4a0e8;--skinbg:#352647}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{padding:20px 24px 8px;max-width:1100px;margin:0 auto}
+h1{margin:0 0 4px;font-size:22px}
+.sub{color:var(--mut);margin:0}
+main{max-width:1100px;margin:0 auto;padding:8px 24px 120px}
+.steps{display:flex;gap:8px;margin:14px 0 18px;flex-wrap:wrap}
+.step{padding:6px 12px;border-radius:99px;border:1px solid var(--line);color:var(--mut);font-size:13px;background:var(--card)}
+.step.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.step.done{color:var(--acc);border-color:var(--acc)}
+.themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.theme{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;cursor:pointer;text-align:left;font:inherit;color:inherit}
+.theme:hover{border-color:var(--acc)}
+.theme b{display:block;text-transform:capitalize;font-size:16px}
+.theme small{color:var(--mut)}
+.theme .mod{color:var(--warn);font-weight:600}
+.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.bar h2{margin:0;text-transform:capitalize;font-size:20px}
+button.btn{font:inherit;padding:7px 13px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.btn:hover{border-color:var(--acc)}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button.pri:hover{filter:brightness(1.08)}
+section.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:16px}
+section.box h3{margin:0;font-size:16px}
+.hd{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.hd .cnt{color:var(--mut);font-size:13px}
+.hd .sp{flex:1}
+.mini{font-size:12px;padding:3px 8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{min-width:44px;text-align:center;padding:6px 8px;border:1px solid var(--line);border-radius:8px;cursor:pointer;user-select:none;background:var(--bg)}
+.chip.on{background:var(--accbg);border-color:var(--acc);color:var(--acc);font-weight:600}
+.skinny .chip.on{background:var(--skinbg);border-color:var(--skin);color:var(--skin)}
+.skinny h3{color:var(--skin)}
+.addrow{margin-top:10px;display:flex;gap:6px;align-items:center;color:var(--mut);font-size:13px}
+.addrow input{width:70px;padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+.search{padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;width:220px}
+.grp{margin-top:10px}
+.grp>.gh{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;color:var(--mut);margin-bottom:4px}
+.grp>.gh span.n{font-weight:400}
+.items{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:4px 10px}
+.it{display:flex;gap:7px;align-items:center;padding:3px 6px;border-radius:6px;cursor:pointer;font-size:13px}
+.it:hover{background:var(--bg)}
+.it.on{background:var(--accbg)}
+.skinny .it.on{background:var(--skinbg)}
+.it input{accent-color:var(--acc)}
+.it .i{color:var(--mut);font-variant-numeric:tabular-nums;min-width:26px}
+.foot{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 24px;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;z-index:5}
+.foot .info{color:var(--mut);font-size:13px}
+.hidden{display:none!important}
+.srcrow{margin-top:8px;color:var(--mut);font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.warn{background:var(--skinbg);border:1px solid var(--skin);color:var(--ink);border-radius:10px;padding:10px 14px;margin-bottom:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.nm{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:5px;padding:2px 6px;font:inherit;font-size:13px;width:100%;min-width:0}
+.hint{color:var(--mut);font-size:13px;margin:0 0 12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>TGC tree selector</h1>
+  <p class="sub">Choose which trees can appear in each theme, then save a new <code>tgc_definitions.py</code>.</p>
+  <div class="srcrow">Source: <b id="srcName2">tgc_definitions.py</b>
+    <button class="btn mini" id="loadBtn" type="button">Load a different file…</button>
+    <input id="fileIn" type="file" accept=".py,text/x-python,text/plain" style="display:none"></div>
+</header>
+<main>
+  <div class="steps">
+    <div class="step" id="s1">1. Select theme</div>
+    <div class="step" id="s2">2. Select trees</div>
+    <div class="step" id="s3">3. Save</div>
+  </div>
+
+  <div id="pickTheme">
+    <div class="themes" id="themeGrid"></div>
+  </div>
+
+  <div id="pickTrees" class="hidden">
+    <div class="bar">
+      <button class="btn" id="back">← Themes</button>
+      <h2 id="themeTitle"></h2>
+      <span class="sub" id="themeId"></span>
+      <span style="flex:1"></span>
+      <button class="btn" id="resetTheme">Reset this theme</button>
+    </div>
+    <div id="sections"></div>
+  </div>
+</main>
+
+<div class="foot hidden" id="foot">
+  <span class="info" id="footInfo"></span>
+  <button class="btn" id="done">Done with this theme</button>
+  <button class="btn pri" id="save">Save tgc_definitions.py</button>
+</div>
+
+<script>
+const ORIGINAL = "\n# Record types of surfaces\nsurfaces = {\n    0: \"bunker\",\n    1: \"green\",\n    2: \"fairway\",\n    3: \"rough\",\n    4: \"heavyrough\",\n    5: \"clearobjects\",\n    6: \"cleartrees\",\n    7: \"surface1\",\n    8: \"surface2\",\n    9: \"water\",\n    10: \"surface3\"\n}\n\nfeaturesToSurfaces = {\n    \"bunker\": 0,\n    \"green\": 1,\n    \"fairway\": 2,\n    \"rough\": 3,\n    \"heavyrough\": 4,\n    \"clearobjects\": 5,\n    \"cleartrees\": 6,\n    \"surface1\": 7,\n    \"surface2\": 8,\n    \"water\": 9,\n    \"surface3\": 10,\n    \"cartpath\": 10,\n}\n\n# 12 medium_oval\n# 15 medium_square\n# 35 blob\nbrushes = {\n    8: \"firm_circle\",\n    9: \"medium_circle\",\n    10: \"soft_circle\",\n    15: \"soft_square\",\n    54: \"very_soft_circle\",\n    72: \"hard_square\",\n    73: \"hard_circle\"\n}\n\nthemes = {\n    2: \"desert\",\n    5: \"boreal\",\n    6: \"tropical\",\n    7: \"countryside\",\n    8: \"harvest\",\n    9: \"winter\",\n    10: \"delta\",\n    11: \"rustic\",\n    12: \"swiss\",\n    13: \"steppe\",\n    14: \"autumn\",\n    15: \"highlands\",\n    50: \"temperate\"\n}\n\nnormal_trees = {\n    2: [0, 1, 2, 3, 9],\n    5: [0, 1],\n    6: [0, 1, 2, 3, 4, 5, 6, 7],\n    7: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16],\n    8: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],\n    9: [],\n    10: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12],\n    11: [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12],\n    12: [0, 1, 3, 4, 7, 8, 10],\n    13: [0, 1, 2, 3, 4, 5, 6, 7],\n    14: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],\n    15: [0, 1, 6, 7],\n    50: []\n}\n\nskinny_trees = {\n    2: [10, 11, 12, 13, 14, 15, 16],\n    5: [],\n    6: [8, 9, 13, 14, 15, 16, 17, 18, 19],\n    7: [13, 14],\n    8: [0, 1, 2],\n    9: [],\n    10: [],\n    11: [13, 14, 16],\n    12: [2, 5, 9],\n    13: [8, 9, 10, 11, 12, 13, 14, 15],\n    14: [12, 15],\n    15: [2, 3, 8, 9, 10, 22],\n    50: []\n}\n\n# List all types to be included on settings page, one for each tree type number, \"\" to skip\ntree_names = {\n    2: [\"Tree\", \"Tree\", \"Tree\", \"Tree\", \"\", \"\", \"\", \"\", \"\", \"Tree\", \"Palm\", \"Palm\", \"Palm\", \"Palm\", \"Palm\", \"Palm\", \"Palm\", \"Dead Tree\", \"Dead Tree\", \"Dead Tree\"],\n    5: [\"Cedar\", \"Cedar\", \"Cedar\", \"Pine\", \"Pine\", \"Pine\", \"Ponderosa\", \"Ponderosa\", \"Ponderosa\", \"Pine\", \"Pine\", \"Pine\", \"Pine\", \"Pine\", \"Pine\", \"Pine\", \"Pine\", \"Maple\", \"Birch\", \"Birch\", \"Birch\"],\n    6: [\"Tree\", \"Tree\", \"Tree\", \"Tree\", \"Tree\", \"Tree\", \"Tree\", \"Tree\", \"Palm\", \"Palm\", \"Palm\", \"Palm\", \"Palm\", \"Palm\", \"Palm\", \"Palm\", \"Palm\", \"Palm\", \"Palm\", \"Palm\"],\n    7: [\"Oak\", \"Oak\", \"Oak\", \"Oak\", \"Oak\", \"Elm\", \"Elm\", \"Elm\", \"Ash\", \"Ash\", \"Ash\", \"Poplar\", \"Poplar\", \"Sycamore\", \"Sycamore\", \"Birch\", \"Birch\", \"Willow\", \"Willow\"],\n    8: [\"Aspen\", \"Aspen\", \"Aspen\", \"Birch\", \"Birch\", \"Birch\", \"Elm\", \"Elm\", \"Elm\", \"Sycamore\", \"Hickory\", \"Maple\", \"Maple\", \"Maple\", \"Ash\", \"Ash\", \"Oak\", \"Poplar\", \"Poplar\", \"Willow\", \"Willow\"],\n    10: [\"Tree\", \"Tree\", \"Tree\", \"Tree\", \"Tree\", \"Tree\", \"Tree\", \"Tree\", \"Tree\", \"Tree\", \"Small Tree\", \"Small Tree\", \"Tree\", \"Small Tree\", \"Small Tree\", \"Small Tree\", \"Small Tree\"],\n    11: [\"Poplar\", \"Poplar\", \"Birch\", \"\", \"Ash\", \"Ash\", \"Elm\", \"Elm\", \"Maple\", \"Sycamore\", \"Oak\", \"Oak\", \"Oak\", \"Pine\", \"Cedar\", \"Ponderosa\", \"Spruce\"],\n    12: [\"Pine\", \"Pine\", \"Pine\", \"Pine\", \"Pine\", \"Pine\", \"Mini Spruce\", \"Spruce\", \"Spruce\", \"Pine\", \"Pine\", \"Bare\", \"Bare\", \"Bare\", \"Bare\"],\n    13: [\"Tree\", \"Tree\", \"Tree\", \"Tree\", \"Tree\", \"Tree\", \"Tree\", \"Tree\", \"Palm\", \"Palm\", \"Palm\", \"Palm\", \"Palm\", \"Palm\", \"Palm\", \"Palm\", \"Short Palm\", \"Short Palm\"],\n    14: [\"Aspen\", \"Birch\", \"Oak\", \"Oak\", \"Oak\", \"Oak\", \"Oak\", \"Ash\", \"Elm\", \"Elm\", \"Birch\", \"Birch\", \"Pine\", \"Pine\", \"Bare\", \"Pine\"],\n    15: [\"Birch\", \"Birch\", \"Cedar\", \"Cedar\", \"Oak\", \"Oak\", \"Elm\", \"Elm\", \"Spruce\", \"Spruce\", \"Pine\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"Fir\", \"Ash\", \"Ash\"],\n}\n\ntee_colors = {\n    4: \"red\",\n    0: \"green\",\n    3: \"white\",\n    2: \"blue\",\n    1: \"black\",\n    5: \"gold\"\n}\n\nversion_tags = {\n    19: {\n        'tees' : 'teePositions',\n        'pins' : 'pinPositions',\n        'holes' : 'holes',\n        'crowd' : 'crowdLocations',\n        'splines' : 'surfaceSplines',\n        'surfaces' : 'surfaces',\n        'oob' : 'outOfBounds',\n        'objects' : 'placedObjects2',\n        'file_encoding' : 'utf-16'\n    },\n    23: {\n        'tees' : 'teePositions',\n        'pins' : 'pins',\n        'holes' : 'holes2',\n        'crowd' : 'crowdLocations',\n        'splines' : 'surfaceSplines2',\n        'surfaces' : 'surfaces',\n        'oob' : 'outOfBounds',\n        'objects' : 'placedObjects3',\n        'file_encoding' : 'utf-16-le'\n    },\n    25: {\n        'tees' : 'tees',\n        'pins' : 'pins',\n        'holes' : 'holes3',\n        'crowd' : 'crowdMap2',\n        'splines' : 'surfaceSplines2',\n        'surfaces' : 'surfaceBrushes',\n        'oob' : 'outOfBounds2',\n        'objects' : 'placedObjects4',\n        'file_encoding' : 'utf-16-le'\n    }\n}\n\n#-------------------------------\n# 2k trees\n\ntrees_2k = [\n    \"Assets/Foliage/SpeedTree/Trees/Afghan/Prefabs/AfghanDeadTree1\",\n    \"Assets/Foliage/SpeedTree/Trees/Afghan/Prefabs/AfghanDeadTree2\",\n    \"Assets/Foliage/SpeedTree/Trees/Afghan/Prefabs/AfghanDeadTree3\",\n    \"Assets/Foliage/SpeedTree/Trees/Afghan/Prefabs/AfghanTree1A\",\n    \"Assets/Foliage/SpeedTree/Trees/Afghan/Prefabs/AfghanTree1B\",\n    \"Assets/Foliage/SpeedTree/Trees/Afghan/Prefabs/AfghanTree2\",\n    \"Assets/Foliage/SpeedTree/Trees/Afghan/Prefabs/AfghanTree8\",\n    \"Assets/Foliage/SpeedTree/Trees/Afghan/Prefabs/AfghanTree9A\",\n    \"Assets/Foliage/SpeedTree/Trees/Afghan/Prefabs/AfghanTree9B\",\n    \"Assets/Foliage/SpeedTree/Trees/Alaska_Cedar/Prefabs/AlaskaCedar_Desktop01\",\n    \"Assets/Foliage/SpeedTree/Trees/Alaska_Cedar/Prefabs/AlaskaCedar_Desktop02\",\n    \"Assets/Foliage/SpeedTree/Trees/Alaska_Cedar/Prefabs/AlaskaCedar_Desktop_Bare01\",\n    \"Assets/Foliage/SpeedTree/Trees/Alaska_Cedar/Prefabs/AlaskaCedar_Desktop_Bare02\",\n    \"Assets/Foliage/SpeedTree/Trees/Alaska_Cedar/Prefabs/AlaskaCedar_Desktop_Bare03\",\n    \"Assets/Foliage/SpeedTree/Trees/Alaska_Cedar/Prefabs/AlaskaCedar_Desktop_Bare04\",\n    \"Assets/Foliage/SpeedTree/Trees/American_Elm/Prefabs/American_Elm_Desktop01\",\n    \"Assets/Foliage/SpeedTree/Trees/American_Elm/Prefabs/American_Elm_Desktop02\",\n    \"Assets/Foliage/SpeedTree/Trees/American_Elm/Prefabs/American_Elm_Desktop03\",\n    \"Assets/Foliage/SpeedTree/Trees/American_Elm/Prefabs/American_Elm_Desktop_FallA01\",\n    \"Assets/Foliage/SpeedTree/Trees/American_Elm/Prefabs/American_Elm_Desktop_FallA02\",\n    \"Assets/Foliage/SpeedTree/Trees/American_Elm/Prefabs/American_Elm_Desktop_FallB01\",\n    \"Assets/Foliage/SpeedTree/Trees/American_Sycamore/Prefabs/American_Sycamore_Desktop01\",\n    \"Assets/Foliage/SpeedTree/Trees/American_Sycamore/Prefabs/American_Sycamore_Desktop02\",\n    \"Assets/Foliage/SpeedTree/Trees/American_Sycamore/Prefabs/American_Sycamore_Desktop_FallA01\", \n    \"Assets/Foliage/SpeedTree/Trees/American_Sycamore/Prefabs/American_Sycamore_Desktop_FallA02\",\n    \"Assets/Foliage/SpeedTree/Trees/CedarTrees/Prefabs/CedarTree1\",\n    \"Assets/Foliage/SpeedTree/Trees/CedarTrees/Prefabs/CedarTree2\",\n    \"Assets/Foliage/SpeedTree/Trees/CedarTrees/Prefabs/CedarTree3\",\n    \"Assets/Foliage/SpeedTree/Trees/Coconut_Palm/Prefabs/CoconutPalmTree1\",\n    \"Assets/Foliage/SpeedTree/Trees/Coconut_Palm/Prefabs/CoconutPalmTree2\",\n    \"Assets/Foliage/SpeedTree/Trees/Coconut_Palm/Prefabs/CoconutPalmTree4\",\n    \"Assets/Foliage/SpeedTree/Trees/Coconut_Palm/Prefabs/CoconutPalmTree5\",\n    \"Assets/Foliage/SpeedTree/Trees/Coconut_Palm/Prefabs/CoconutPalmTree6\",\n    \"Assets/Foliage/SpeedTree/Trees/Coconut_Palm/Prefabs/CoconutPalmTree7\",\n    \"Assets/Foliage/SpeedTree/Trees/Coconut_Palm/Prefabs/CoconutPalmTree9\",\n    \"Assets/Foliage/SpeedTree/Trees/Coconut_Palm/Prefabs/CoconutPalmTree10\",\n    \"Assets/Foliage/SpeedTree/Trees/Coconut_Palm/Prefabs/CoconutPalmTree11\",\n    \"Assets/Foliage/SpeedTree/Trees/Coconut_Palm/Prefabs/CoconutPalmTree12\",\n    \"Assets/Foliage/SpeedTree/Trees/Douglas_Fir/Prefabs/DouglasFir_Desktop01\",\n    \"Assets/Foliage/SpeedTree/Trees/Douglas_Fir/Prefabs/DouglasFir_Desktop02\",\n    \"Assets/Foliage/SpeedTree/Trees/Douglas_Fir/Prefabs/DouglasFir_Desktop03\",\n    \"Assets/Foliage/SpeedTree/Trees/Eastern_White_Pine/Prefabs/Eastern_White_Pine_Desktop01\",\n    \"Assets/Foliage/SpeedTree/Trees/Eastern_White_Pine/Prefabs/Eastern_White_Pine_Desktop02\",\n    \"Assets/Foliage/SpeedTree/Trees/Eastern_White_Pine/Prefabs/Eastern_White_Pine_Desktop03\",\n    \"Assets/Foliage/SpeedTree/Trees/European_Aspen/Prefabs/European_Aspen_Desktop_FallA01\",\n    \"Assets/Foliage/SpeedTree/Trees/European_Aspen/Prefabs/European_Aspen_Desktop_FallA02\",\n    \"Assets/Foliage/SpeedTree/Trees/European_Aspen/Prefabs/European_Aspen_Desktop_FallB01\",\n    \"Assets/Foliage/SpeedTree/Trees/European_White_Birch/Prefabs/European_White_Birch_Desktop01\",\n    \"Assets/Foliage/SpeedTree/Trees/European_White_Birch/Prefabs/European_White_Birch_Desktop02\",\n    \"Assets/Foliage/SpeedTree/Trees/European_White_Birch/Prefabs/European_White_Birch_Desktop03\",\n    \"Assets/Foliage/SpeedTree/Trees/European_White_Birch/Prefabs/European_White_Birch_Desktop04\",\n    \"Assets/Foliage/SpeedTree/Trees/European_White_Birch/Prefabs/European_White_Birch_Desktop05\",\n    \"Assets/Foliage/SpeedTree/Trees/European_White_Birch/Prefabs/European_White_Birch_Desktop_FallA01\",\n    \"Assets/Foliage/SpeedTree/Trees/European_White_Birch/Prefabs/European_White_Birch_Desktop_FallA02\",\n    \"Assets/Foliage/SpeedTree/Trees/European_White_Birch/Prefabs/European_White_Birch_Desktop_FallB01\",\n    \"Assets/Foliage/SpeedTree/Trees/Generic_Conifer/Prefabs/Generic_Conifer_Desktop01\",\n    \"Assets/Foliage/SpeedTree/Trees/Generic_Conifer/Prefabs/Generic_Conifer_Desktop02\",\n    \"Assets/Foliage/SpeedTree/Trees/Generic_Conifer/Prefabs/Generic_Conifer_Desktop03\",\n    \"Assets/Foliage/SpeedTree/Trees/Generic_Conifer/Prefabs/Generic_Conifer_Desktop04\",\n    \"Assets/Foliage/SpeedTree/Trees/Generic_Conifer/Prefabs/Generic_Conifer_Desktop05\",\n    \"Assets/Foliage/SpeedTree/Trees/Generic_Conifer/Prefabs/Generic_Conifer_Desktop06\",\n    \"Assets/Foliage/SpeedTree/Trees/Green_Ash/Prefabs/Green_Ash_Desktop_101\",\n    \"Assets/Foliage/SpeedTree/Trees/Green_Ash/Prefabs/Green_Ash_Desktop_102\",\n    \"Assets/Foliage/SpeedTree/Trees/Green_Ash/Prefabs/Green_Ash_Desktop_103\",\n    \"Assets/Foliage/SpeedTree/Trees/Green_Ash/Prefabs/Green_Ash_Desktop_104\",\n    \"Assets/Foliage/SpeedTree/Trees/Green_Ash/Prefabs/Green_Ash_Desktop_2_Fall01\",\n    \"Assets/Foliage/SpeedTree/Trees/Green_Ash/Prefabs/Green_Ash_Desktop_FallA02\",\n    \"Assets/Foliage/SpeedTree/Trees/Lombardy_Poplar/Prefabs/Lombardy_Poplar_Desktop_Fall01\",\n    \"Assets/Foliage/SpeedTree/Trees/Lombardy_Poplar/Prefabs/Lombardy_Poplar_Desktop_Fall02\",\n    \"Assets/Foliage/SpeedTree/Trees/Lombardy_Poplar/Prefabs/Lombardy_Popular_Desktop01\",\n    \"Assets/Foliage/SpeedTree/Trees/Lombardy_Poplar/Prefabs/Lombardy_Popular_Desktop02\",\n    \"Assets/Foliage/SpeedTree/Trees/London_Plane/Prefabs/London_Plane_Desktop_Fall01\",\n    \"Assets/Foliage/SpeedTree/Trees/London_Plane/Prefabs/London_Plane_Desktop_Fall02\",\n    \"Assets/Foliage/SpeedTree/Trees/Red_Maple/Prefabs/Red_Maple_Desktop01\",\n    \"Assets/Foliage/SpeedTree/Trees/Red_Maple/Prefabs/Red_Maple_Desktop_Fall01\",\n    \"Assets/Foliage/SpeedTree/Trees/Scots_Pine/Prefabs/ScotsPine_Desktop01\",\n    \"Assets/Foliage/SpeedTree/Trees/Scots_Pine/Prefabs/ScotsPine_Desktop02\",\n    \"Assets/Foliage/SpeedTree/Trees/Scots_Pine/Prefabs/ScotsPine_Desktop03\",\n    \"Assets/Foliage/SpeedTree/Trees/Scots_Pine/Prefabs/ScotsPine_Desktop04\",\n    \"Assets/Foliage/SpeedTree/Trees/Scots_Pine/Prefabs/ScotsPine_Desktop05\",\n    \"Assets/Foliage/SpeedTree/Trees/Scots_Pine/Prefabs/ScotsPine_Desktop06\",\n    \"Assets/Foliage/SpeedTree/Trees/Scots_Pine/Prefabs/ScotsPine_Desktop11\", \n    \"Assets/Foliage/SpeedTree/Trees/Scots_Pine/Prefabs/ScotsPine_Desktop21\",\n    \"Assets/Foliage/SpeedTree/Trees/Scots_Pine/Prefabs/ScotsPine_Desktop22\", \n    \"Assets/Foliage/SpeedTree/Trees/Scots_Pine/Prefabs/ScotsPine_Desktop23\", \n    \"Assets/Foliage/SpeedTree/Trees/Scots_Pine/Prefabs/ScotsPine_Desktop24\",\n    \"Assets/Foliage/SpeedTree/Trees/Scots_Pine/Prefabs/ScotsPine_Desktop25\",\n    \"Assets/Foliage/SpeedTree/Trees/Southern_Live_Oak/Prefabs/SouthernLiveOak_Desktop_Bare01\",\n    \"Assets/Foliage/SpeedTree/Trees/Southern_Live_Oak/Prefabs/SouthernLiveOak_Desktop_Bare02\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/JungleTree1A\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/JungleTree1B\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/JungleTree1C\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/JungleTree1E\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/JungleTree2A\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/JungleTree2B\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/JungleTree2C\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/JungleTree2D\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/JungleTree3A\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/JungleTree3B\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/JungleTree4A\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/JungleTree4B\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/JungleTree4C\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/JungleTree5A\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/JungleTree5B\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/PalmTree1A\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/PalmTree1B\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/PalmTree1C\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/PalmTree1D\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/PalmTree2A\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/PalmTree2B\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/PalmTree2C\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/PalmTree2D\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/PalmTree3B\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/PalmTree3D\",\n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/PalmTree4B\", \n    \"Assets/Foliage/SpeedTree/Trees/TropicalTrees/Prefabs/PalmTree4C\",\n    \"Assets/Foliage/SpeedTree/Trees/Weeping_Willow/Prefabs/Weeping_Willow_Desktop_101\",\n    \"Assets/Foliage/SpeedTree/Trees/Weeping_Willow/Prefabs/Weeping_Willow_Desktop_102\",\n    \"Assets/Foliage/SpeedTree/Trees/Weeping_Willow/Prefabs/Weeping_Willow_Desktop_Fall101\",\n    \"Assets/Foliage/SpeedTree/Trees/Weeping_Willow/Prefabs/Weeping_Willow_Desktop_Fall102\",\n    \"Assets/Foliage/SpeedTree/Trees/White_Oak/Prefabs/White_Oak_Desktop01\",\n    \"Assets/Foliage/SpeedTree/Trees/White_Oak/Prefabs/White_Oak_Desktop02\",\n    \"Assets/Foliage/SpeedTree/Trees/White_Oak/Prefabs/White_Oak_Desktop03\",\n    \"Assets/Foliage/SpeedTree/Trees/White_Oak/Prefabs/White_Oak_Desktop04\",\n    \"Assets/Foliage/SpeedTree/Trees/White_Oak/Prefabs/White_Oak_Desktop05\",\n    \"Assets/Foliage/SpeedTree/Trees/White_Oak/Prefabs/White_Oak_Desktop_FallA01\",\n    \"Assets/Foliage/SpeedTree/Trees/White_Oak/Prefabs/White_Oak_Desktop_FallB01\",\n    \"Assets/Foliage/SpeedTree/Trees/White_Oak/Prefabs/White_Oak_Desktop_FallB02\",\n    \"Assets/Foliage/SpeedTree8/Trees/Cedar_B_W/Prefabs/Cedar_B_W_001\",\n    \"Assets/Foliage/SpeedTree8/Trees/Cedar_B_W/Prefabs/Cedar_B_W_002\",\n    \"Assets/Foliage/SpeedTree8/Trees/Cedar_B_W/Prefabs/Cedar_B_W_003\",\n    \"Assets/Foliage/SpeedTree8/Trees/Cedar_B_W/Prefabs/Cedar_B_W_004\",\n    \"Assets/Foliage/SpeedTree8/Trees/Cedar_B_W/Prefabs/Cedar_B_W_005\",\n    \"Assets/Foliage/SpeedTree8/Trees/Cedar_B_W/Prefabs/Cedar_B_W_006\",\n    \"Assets/Foliage/SpeedTree8/Trees/Cedar_B_W/Prefabs/Cedar_B_W_007\",\n    \"Assets/Foliage/SpeedTree8/Trees/Cedar_B_W/Prefabs/Cedar_B_W_008\",\n    \"Assets/Foliage/SpeedTree8/Trees/Cedar_B_W/Prefabs/Cedar_B_W_009\",  \n    \"Assets/Foliage/SpeedTree8/Trees/Cedar_B_W/Prefabs/Cedar_B_W_010\",\n    \"Assets/Foliage/SpeedTree8/Trees/Fir_Douglas_B_W/Prefabs/Fir_Douglas_B_W_004\",\n    \"Assets/Foliage/SpeedTree8/Trees/Fir_Douglas_B_W/Prefabs/Fir_Douglas_B_W_008\",\n    \"Assets/Foliage/SpeedTree8/Trees/Fir_Douglas_B_W/Prefabs/Fir_Douglas_B_W_011\",\n    \"Assets/Foliage/SpeedTree8/Trees/Fir_Douglas_B_W/Prefabs/Fir_Douglas_B_W_014\",\n    \"Assets/Foliage/SpeedTree8/Trees/Pine_White_W/Prefabs/Pine_White_W_012\",\n    \"Assets/Foliage/SpeedTree8/Trees/Pine_White_W/Prefabs/Pine_White_W_013\",\n    \"Assets/Foliage/SpeedTree8/Trees/Pine_White_W/Prefabs/Pine_White_W_023\",\n    \"Assets/Foliage/SpeedTree8/Trees/Pine_White_W/Prefabs/Pine_White_W_024\",\n    \"Assets/Foliage/SpeedTree8/Trees/Pine_White_W/Prefabs/Pine_White_W_025\",\n    \"Assets/Foliage/SpeedTree8/Trees/Cherry_Blossom/Prefabs/Cherry_Blossom_001\",\n    \"Assets/Foliage/SpeedTree8/Trees/Cherry_Blossom/Prefabs/Cherry_Blossom_002\",\n    \"Assets/Foliage/SpeedTree8/Trees/Cherry_Blossom/Prefabs/Cherry_Blossom_003\",\n    \"Assets/Foliage/SpeedTree8/Trees/Cherry_Blossom_FA/Prefabs/Cherry_Blossom_FA_001\",\n    \"Assets/Foliage/SpeedTree8/Trees/Cherry_Blossom_FA/Prefabs/Cherry_Blossom_FA_002\",\n    \"Assets/Foliage/SpeedTree8/Trees/Cherry_Blossom_FA/Prefabs/Cherry_Blossom_FA_003\",\n    \"Assets/Foliage/SpeedTree8/Trees/Spruce_Norway/Prefabs/Spruce_Norway_002\",\n    \"Assets/Foliage/SpeedTree8/Trees/Spruce_Norway/Prefabs/Spruce_Norway_004\",\n    \"Assets/Foliage/SpeedTree8/Trees/Maple_Silver/Prefabs/Maple_Silver_005\",\n    \"Assets/Foliage/SpeedTree8/Trees/Maple_Silver/Prefabs/Maple_Silver_009\",\n    \"Assets/Foliage/SpeedTree8/Trees/Wisteria_Pink/Prefabs/Wisteria_Pink_001\",\n    \"Assets/Foliage/SpeedTree8/Trees/Wisteria_Pink/Prefabs/Wisteria_Pink_002\",\n    \"Assets/Foliage/SpeedTree8/Trees/Wisteria_Pink/Prefabs/Wisteria_Pink_003\",\n    \"Assets/Foliage/SpeedTree/Trees/Red_Maple/Prefabs/Red_Maple_Desktop02\",\n    \"Assets/Foliage/SpeedTree/Trees/Red_Maple/Prefabs/Red_Maple_Desktop05\",\n    \"Assets/Foliage/SpeedTree8/Trees/Jungle_B/Prefabs/Jungle_B_005\",\n    \"Assets/Foliage/SpeedTree8/Trees/Maple_Aconitifolium/Prefabs/Maple_Aconitifolium_001\",\n    \"Assets/Foliage/SpeedTree8/Trees/Maple_Aconitifolium/Prefabs/Maple_Aconitifolium_002\",\n    \"Assets/Foliage/SpeedTree8/Trees/Maple_Aconitifolium/Prefabs/Maple_Aconitifolium_003\",\n    \"Assets/Foliage/SpeedTree8/Trees/Maple_Aconitifolium_FA/Prefabs/Maple_Aconitifolium_FA_001\",\n    \"Assets/Foliage/SpeedTree8/Trees/Maple_Aconitifolium_FA/Prefabs/Maple_Aconitifolium_FA_002\",\n    \"Assets/Foliage/SpeedTree8/Trees/Maple_Aconitifolium_FA/Prefabs/Maple_Aconitifolium_FA_003\",\n    \"Assets/Foliage/SpeedTree8/Trees/Maple_Aconitifolium_FB/Prefabs/Maple_Aconitifolium_FB_001\",\n    \"Assets/Foliage/SpeedTree8/Trees/Maple_Aconitifolium_FB/Prefabs/Maple_Aconitifolium_FB_002\",\n    \"Assets/Foliage/SpeedTree8/Trees/Maple_Aconitifolium_FB/Prefabs/Maple_Aconitifolium_FB_003\",\n    \"Assets/Foliage/SpeedTree8/Trees/Myrtle_Crape/Prefabs/Myrtle_Crape_A_001\",\n    \"Assets/Foliage/SpeedTree8/Trees/Myrtle_Crape/Prefabs/Myrtle_Crape_A_003\",\n    \"Assets/Foliage/SpeedTree/Trees/Southern_Live_Oak/Prefabs/SouthernLiveOak_Desktop_Moss06\",\n    \"Assets/Foliage/SpeedTree/Trees/Southern_Live_Oak/Prefabs/SouthernLiveOak_Desktop_Moss10\",\n    \"Assets/Foliage/SpeedTree/Trees/Southern_Live_Oak/Prefabs/SouthernLiveOak_Desktop_Moss11\",\n    \"Assets/Foliage/SpeedTree8/Trees/Pine_Black/Prefabs/Pine_Black_001\",\n    \"Assets/Foliage/SpeedTree8/Trees/Pine_Black/Prefabs/Pine_Black_002\",\n    \"Assets/Foliage/SpeedTree8/Trees/Pine_Black/Prefabs/Pine_Black_003\",\n    \"Assets/Foliage/SpeedTree8/Trees/Maple_Silver/Prefabs/Maple_Silver_011\",\n    \"Assets/Foliage/SpeedTree8/Trees/Wisteria_White/Prefabs/Wisteria_White_001\",\n    \"Assets/Foliage/SpeedTree8/Trees/Wisteria_White/Prefabs/Wisteria_White_002\",\n    \"Assets/Foliage/SpeedTree8/Trees/Wisteria_White/Prefabs/Wisteria_White_003\",\n    \"Assets/Foliage/SpeedTree8/Trees/Wisteria_Purple/Prefabs/Wisteria_Purple_001\",\n    \"Assets/Foliage/SpeedTree8/Trees/Wisteria_Purple/Prefabs/Wisteria_Purple_002\",\n    \"Assets/Foliage/SpeedTree8/Trees/Wisteria_Purple/Prefabs/Wisteria_Purple_003\"\n]\n\nnormal_trees_2k = {\n    2:  [  0,   1,   2,   5,   6],\n    5:  [],\n    6:  [ 89,  90,  91,  93,  94,  95,  99, 100],\n    7:  [ 15,  16,  17,  21,  22,  50,  51,  61,  62,  63, 116, 117, 120, 121, 122, 123, 124],\n    8:  [ 18,  20,  23,  24,  52,  53,  54,  65,  66,  67,  68,  71,  72,  74, 118, 119, 125],\n    9:  [ 14,  87,  88],\n    10: [  7,   8,  89,  90,  91,  92,  93,  94,  95,  96,  97,  98,  99, 100, 101, 102, 103],\n    11: [ 16,  17,  22,  50,  51,  61,  62,  73, 120, 121, 122],\n    12: [ 80,  82,  83,  84,  85,  86],\n    13: [  0,   1,   2,   3,   4,   6,   7,   8, 101, 102, 103],\n    14: [ 18,  19,  23,  24,  50,  53,  54,  65,  74,  81, 126, 127],\n    15: [ 16,  17,  50,  51,  61,  64, 123, 124],\n    50: [ 73, 147, 148, 149, 150, 151, 152, 155, 156, 157, 158, 159, 160, 162, 163, \n         164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, \n         179, 180, 181, 182, 183, 184, 185, 186]\n} \n\nskinny_trees_2k = {\n    2:  [ 28,  29,  30,  31,  33,  34,  35,  37],\n    5:  [],\n    6:  [ 32,  36, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113],\n    7:  [ 69,  70],\n    8:  [ 44,  45,  46],\n    9:  [ 11,  12, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, \n         143, 144, 145, 146],\n    10: [ ],\n    11: [ 10,  39,  42,  56,  69,  70],\n    12: [ 11,  12,  13,  14,  38,  39,  58,  59,  60],\n    13: [105, 106, 107, 108, 110, 111, 112, 113, 114, 115],\n    14: [ 39,  42],\n    15: [  9,  10,  40,  41,  42,  55],\n    50: [153, 154, 161]\n} ";
+const KINDS = [
+  {key:'normal_trees',    label:'Normal trees',      skinny:false, named:false},
+  {key:'skinny_trees',    label:'Skinny trees',      skinny:true,  named:false},
+  {key:'normal_trees_2k', label:'Normal trees (2k)', skinny:false, named:true},
+  {key:'skinny_trees_2k', label:'Skinny trees (2k)', skinny:true,  named:true}
+];
+let srcText = ORIGINAL, srcName='tgc_definitions.py';
+let origNames='{}', treeNames={}, extraMax={}, editNames=false;
+let themes=[], names2k=[], data={}, orig={}, order={}, cur=null, filter='';
+
+function parse(text){
+  const th=[]; 
+  const tm=text.match(/^themes\s*=\s*\{([\s\S]*?)^\}/m);
+  if(tm){ for(const m of tm[1].matchAll(/(\d+)\s*:\s*"([^"]*)"/g)) th.push({id:+m[1],name:m[2]}); }
+  const nm=text.match(/^trees_2k\s*=\s*\[([\s\S]*?)^\]/m);
+  const n2=nm?[...nm[1].matchAll(/"([^"]*)"/g)].map(m=>m[1]):[];
+  const tn={};
+  const tnm=text.match(/^tree_names\s*=\s*\{([\s\S]*?)^\}/m);
+  if(tnm){ for(const e of tnm[1].matchAll(/(\d+)\s*:\s*\[([\s\S]*?)\]/g)){
+    tn[+e[1]]=[...e[2].matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'/g)].map(m=>m[1]!==undefined?JSON.parse('"'+m[1]+'"'):m[2]);
+  } }
+  const d={},o={};
+  for(const k of KINDS){
+    d[k.key]={}; o[k.key]=[];
+    const re=new RegExp('^'+k.key+'\\s*=\\s*\\{([\\s\\S]*?)^\\}','m');
+    const m=text.match(re);
+    if(!m) continue;
+    for(const e of m[1].matchAll(/(\d+)\s*:\s*\[([^\]]*)\]/g)){
+      d[k.key][+e[1]]=new Set((e[2].match(/\d+/g)||[]).map(Number));
+      o[k.key].push(+e[1]);
+    }
+  }
+  return {th,n2,tn,d,o};
+}
+function load(text){
+  const p=parse(text);
+  themes=p.th; names2k=p.n2; treeNames=p.tn; extraMax={};
+  data=p.d; order=p.o;
+  orig={}; for(const k in data){orig[k]={}; for(const t in data[k]) orig[k][t]=[...data[k][t]].sort((a,b)=>a-b).join(',');}
+  origNames=JSON.stringify(treeNames);
+  cur=null; renderThemes();
+}
+const isMod=(tid)=>KINDS.some(k=>data[k.key][tid] && [...data[k.key][tid]].sort((a,b)=>a-b).join(',')!==(orig[k.key][tid]??''));
+const namesMod=()=>JSON.stringify(treeNames)!==origNames;
+function maxFor(t){
+  const used=KINDS.filter(x=>!x.named).flatMap(x=>[...(data[x.key][t]||[])]);
+  const nl=treeNames[t]?treeNames[t].length-1:-1;
+  return Math.max(used.length?Math.max(...used):-1,nl,extraMax[t]??-1,(JSON.parse(origNames)[t]||[]).length?-1:29);
+}
+const modCount=()=>themes.filter(t=>isMod(t.id)).length;
+
+function setStep(n){
+  ['s1','s2','s3'].forEach((id,i)=>{const e=document.getElementById(id);e.className='step'+(i+1===n?' on':(i+1<n?' done':''));});
+}
+function renderThemes(){
+  setStep(1);
+  document.getElementById('srcName2').textContent=srcName;
+  document.getElementById('pickTheme').classList.remove('hidden');
+  document.getElementById('pickTrees').classList.add('hidden');
+  updateFoot(true);
+  const g=document.getElementById('themeGrid'); g.innerHTML='';
+  for(const t of themes){
+    const b=document.createElement('button'); b.className='theme';
+    const cnt=KINDS.reduce((s,k)=>s+(data[k.key][t.id]?.size||0),0);
+    b.innerHTML=`<b>${t.name}</b><small>id ${t.id} · ${cnt} trees${isMod(t.id)?' · <span class="mod">modified</span>':''}</small>`;
+    b.onclick=()=>openTheme(t.id);
+    g.appendChild(b);
+  }
+}
+function openTheme(id){
+  cur=id; filter='';
+  const t=themes.find(x=>x.id===id);
+  document.getElementById('themeTitle').textContent=t.name;
+  document.getElementById('themeId').textContent='theme id '+id;
+  document.getElementById('pickTheme').classList.add('hidden');
+  document.getElementById('pickTrees').classList.remove('hidden');
+  setStep(2); renderSections(); updateFoot(false);
+}
+function ensure(key){ if(!data[key][cur]){data[key][cur]=new Set(); if(!order[key].includes(cur)) order[key].push(cur);} return data[key][cur]; }
+
+function shortName(p){return p.split('/').pop();}
+function species(p){const parts=p.split('/'); return parts[parts.length-3]||'';}
+const PAIR={normal_trees:'skinny_trees',skinny_trees:'normal_trees',normal_trees_2k:'skinny_trees_2k',skinny_trees_2k:'normal_trees_2k'};
+let syncers={};
+function overlaps(){
+  const r=[];
+  for(const [n,sk] of [['normal_trees','skinny_trees'],['normal_trees_2k','skinny_trees_2k']]){
+    const a=data[n][cur],b=data[sk][cur]; if(!a||!b)continue;
+    for(const i of a) if(b.has(i)) r.push([n,i]);
+  }
+  return r;
+}
+function claim(key,ids){
+  const set=ensure(key), other=ensure(PAIR[key]);
+  ids.forEach(i=>{set.add(i); other.delete(i);});
+}
+function renderSections(){
+  const root=document.getElementById('sections'); root.innerHTML='';
+  syncers={};
+  const ov=overlaps();
+  if(ov.length){
+    const w=document.createElement('div'); w.className='warn';
+    w.innerHTML=`<span>⚠ ${ov.length} tree${ov.length>1?'s are':' is'} in both normal and skinny for this theme.</span>`;
+    const fx=document.createElement('button'); fx.className='btn mini'; fx.textContent='Fix: keep them as normal';
+    fx.onclick=()=>{ov.forEach(([n,i])=>data[PAIR[n]][cur].delete(i)); renderSections(); updateFoot(false);};
+    w.appendChild(fx); root.appendChild(w);
+  }
+  const hint=document.createElement('p'); hint.className='hint';
+  hint.textContent='A tree can be either normal or skinny in a theme, not both: selecting it in one list removes it from the other.';
+  root.appendChild(hint);
+  const counters={};
+  const updAll=()=>{for(const k of KINDS) counters[k.key].textContent=ensure(k.key).size+' selected'; updateFoot(false);};
+  const afterChange=(k)=>{syncers[k.key]();syncers[PAIR[k.key]]();updAll();};
+  for(const k of KINDS){
+    const set=ensure(k.key);
+    const box=document.createElement('section'); box.className='box'+(k.skinny?' skinny':'');
+    const hd=document.createElement('div'); hd.className='hd';
+    hd.innerHTML=`<h3>${k.label}</h3><span class="cnt"></span><span class="sp"></span>`;
+    counters[k.key]=hd.querySelector('.cnt'); counters[k.key].textContent=set.size+' selected';
+    {
+      const s=document.createElement('input'); s.className='search'; s.placeholder='Filter by name…'; s.type='search';
+      hd.appendChild(s);
+      s.oninput=()=>{filter=s.value.toLowerCase(); applyFilter(box);};
+    }
+    const bAll=mkBtn('All'), bNone=mkBtn('None');
+    hd.append(bAll,bNone); box.appendChild(hd);
+    const body=document.createElement('div'); box.appendChild(body);
+    body.className='';
+    if(k.named) buildNamed(body,k,afterChange); else buildPlain(body,k,afterChange,box);
+    syncers[k.key]=()=>syncNamed(body,ensure(k.key));
+    bAll.onclick=()=>{claim(k.key,visibleItems(box).map(x=>+x.dataset.i)); afterChange(k);};
+    bNone.onclick=()=>{visibleItems(box).forEach(x=>ensure(k.key).delete(+x.dataset.i)); afterChange(k);};
+    if(!k.named){
+      const ed=mkBtn(editNames?'Done naming':'Edit names'); hd.insertBefore(ed,bAll);
+      ed.onclick=()=>{editNames=!editNames; renderSections(); updateFoot(false);};
+      const ar=document.createElement('div'); ar.className='addrow';
+      ar.innerHTML='Need a higher index? <input type="number" min="0" placeholder="index"><button class="btn mini">Add</button>';
+      ar.querySelector('button').onclick=()=>{const v=parseInt(ar.querySelector('input').value,10); if(isNaN(v)||v<0)return;
+        extraMax[cur]=Math.max(extraMax[cur]??-1,v); claim(k.key,[v]); renderSections(); updateFoot(false);};
+      box.appendChild(ar);
+    }
+    root.appendChild(box);
+  }
+}
+function mkBtn(t){const b=document.createElement('button');b.className='btn mini';b.textContent=t;return b;}
+function buildNamed(body,k,afterChange){
+  const set=ensure(k.key);
+  const groups=new Map();
+  names2k.forEach((p,i)=>{const s=species(p); if(!groups.has(s))groups.set(s,[]); groups.get(s).push(i);});
+  for(const [sp,idx] of groups){
+    const g=document.createElement('div'); g.className='grp'; g.dataset.sp=sp;
+    const gh=document.createElement('div'); gh.className='gh';
+    gh.innerHTML=`<span>${sp.replace(/_/g,' ')}</span><span class="n"></span>`;
+    const ba=mkBtn('all'), bn=mkBtn('none'); gh.append(ba,bn); g.appendChild(gh);
+    const items=document.createElement('div'); items.className='items'; g.appendChild(items);
+    for(const i of idx){
+      const l=document.createElement('label'); l.className='it'+(set.has(i)?' on':''); l.dataset.i=i; l.dataset.t=(shortName(names2k[i])+' '+sp).toLowerCase();
+      l.title=names2k[i];
+      l.innerHTML=`<input type="checkbox" ${set.has(i)?'checked':''}><span class="i">${i}</span><span>${shortName(names2k[i])}</span>`;
+      l.querySelector('input').onchange=e=>{ if(e.target.checked) claim(k.key,[i]); else ensure(k.key).delete(i); afterChange(k);};
+      items.appendChild(l);
+    }
+    const vis=()=>[...items.children].filter(x=>!x.classList.contains('hidden')).map(x=>+x.dataset.i);
+    ba.onclick=()=>{claim(k.key,vis()); afterChange(k);};
+    bn.onclick=()=>{vis().forEach(i=>ensure(k.key).delete(i)); afterChange(k);};
+    body.appendChild(g); gcount(g,set);
+  }
+}
+function buildPlain(body,k,afterChange,box){
+  const set=ensure(k.key);
+  const items=document.createElement('div'); items.className='items'; body.appendChild(items);
+  const nm=treeNames[cur]||[]; const label=i=>nm[i]||'';
+  const hid=i=>nm.length>i && nm[i]==='';
+  for(let i=0;i<=maxFor(cur);i++){
+    const l=document.createElement('label'); l.className='it'+(set.has(i)?' on':''); l.dataset.i=i; l.dataset.t=(i+' '+label(i)).toLowerCase();
+    if(editNames){
+      l.innerHTML=`<span class="i">${i}</span><input class="nm" type="text" placeholder="name for tree ${i}">`;
+      const inp=l.querySelector('input'); inp.value=label(i);
+      inp.oninput=()=>{const a=(treeNames[cur]=treeNames[cur]||[]); while(a.length<=i) a.push(''); a[i]=inp.value; l.dataset.t=(i+' '+inp.value).toLowerCase();
+        document.querySelectorAll('.nm').forEach(o=>{ if(o!==inp && +o.parentNode.dataset.i===i) o.value=inp.value; });
+        updateFoot(false);};
+    }else{
+      l.innerHTML=`<input type="checkbox" ${set.has(i)?'checked':''}><span class="i">${i}</span><span>${label(i)||`<i style="color:var(--mut)">${hid(i)?'no name (hidden in GUI)':'unnamed'}</i>`}</span>`;
+      l.querySelector('input').onchange=e=>{ if(e.target.checked) claim(k.key,[i]); else ensure(k.key).delete(i); afterChange(k);};
+    }
+    items.appendChild(l);
+  }
+}
+function gcount(g,set){const its=[...g.querySelectorAll('.it')];g.querySelector('.n').textContent=`(${its.filter(x=>set.has(+x.dataset.i)).length}/${its.length})`;}
+function syncNamed(root,set){
+  root.querySelectorAll('.it').forEach(l=>{const on=set.has(+l.dataset.i);l.classList.toggle('on',on);const c=l.querySelector('input[type=checkbox]');if(c)c.checked=on;});
+  root.querySelectorAll('.grp').forEach(g=>gcount(g,set));
+}
+function visibleItems(box){return [...box.querySelectorAll('.it')].filter(x=>!x.classList.contains('hidden'));}
+function applyFilter(box){
+  box.querySelectorAll('.it').forEach(l=>l.classList.toggle('hidden',filter&&!l.dataset.t.includes(filter)));
+  box.querySelectorAll('.grp').forEach(g=>g.classList.toggle('hidden',![...g.querySelectorAll('.it')].some(x=>!x.classList.contains('hidden'))));
+}
+
+function updateFoot(themeView){
+  const f=document.getElementById('foot');
+  f.classList.remove('hidden');
+  document.getElementById('done').classList.toggle('hidden',themeView);
+  const n=modCount();
+  document.getElementById('footInfo').textContent=[n?`${n} theme${n>1?'s':''} modified`:'',namesMod()?'tree names edited':''].filter(Boolean).join(' · ')||'No changes yet';
+  document.getElementById('save').disabled=false;
+}
+
+/* ---------- output ---------- */
+const sorted=s=>[...s].sort((a,b)=>a-b);
+function fmtPlain(arr){return '['+arr.join(', ')+']';}
+function fmt2k(arr){
+  if(!arr.length) return '[]';
+  const parts=arr.map(n=>String(n).padStart(3,' '));
+  const lines=[]; for(let i=0;i<parts.length;i+=17) lines.push(parts.slice(i,i+17).join(', '));
+  return '['+lines.join(',\n         ')+']';
+}
+function buildDict(k){
+  const keys=order[k.key];
+  const w=k.named?2:0;
+  const rows=keys.map(id=>{
+    const arr=sorted(data[k.key][id]||[]);
+    const kk=String(id)+':'+(k.named?' '.repeat(Math.max(1,3-String(id).length)):' ');
+    return '    '+kk+(k.named?fmt2k(arr):fmtPlain(arr));
+  });
+  return k.key+' = {\n'+rows.join(',\n')+'\n}';
+}
+function buildNames(){
+  const ids=Object.keys(treeNames).map(Number).filter(t=>treeNames[t]&&treeNames[t].length);
+  if(!ids.length) return null;
+  const ordered=[...themes.map(t=>t.id).filter(t=>ids.includes(t)),...ids.filter(t=>!themes.some(x=>x.id===t))];
+  const rows=ordered.map(t=>'    '+t+': ['+treeNames[t].map(n=>JSON.stringify(n||'')).join(', ')+']');
+  return '# List all types to be included on settings page, one for each tree type number, "" to skip\ntree_names = {\n'+rows.join(',\n')+',\n}';
+}
+function buildFile(){
+  let out=srcText;
+  const nb=buildNames(), nre=/(^#[^\n]*\n)?^tree_names\s*=\s*\{[\s\S]*?^\}[ \t]*$/m;
+  for(const k of KINDS){
+    const re=new RegExp('^'+k.key+'\\s*=\\s*\\{[\\s\\S]*?^\\}[ \\t]*$','m');
+    const nd=buildDict(k);
+    out=out.replace(re,()=>nd);
+  }
+  if(nb){
+    if(nre.test(out)) out=out.replace(nre,()=>nb);
+    else out=out.replace(/^skinny_trees\s*=\s*\{[\s\S]*?^\}[ \t]*$/m,x=>x+'\n\n'+nb);
+  }
+  return out;
+}
+function download(){
+  const blob=new Blob([buildFile()],{type:'text/x-python;charset=utf-8'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='tgc_definitions.py';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+
+document.getElementById('back').onclick=renderThemes;
+document.getElementById('done').onclick=renderThemes;
+document.getElementById('save').onclick=()=>{setStep(3);download();};
+document.getElementById('resetTheme').onclick=()=>{
+  for(const k of KINDS){const o=orig[k.key][cur]; data[k.key][cur]=new Set(o?o.split(',').map(Number):[]);}
+  renderSections(); updateFoot(false);
+};
+document.getElementById('loadBtn').onclick=()=>document.getElementById('fileIn').click();
+document.getElementById('fileIn').onchange=e=>{
+  const f=e.target.files[0]; if(!f)return;
+  const r=new FileReader(); r.onload=()=>{srcText=r.result; srcName=f.name; load(srcText); e.target.value='';}; r.readAsText(f);
+};
+load(srcText);
+</script>
+</body>
+</html>
