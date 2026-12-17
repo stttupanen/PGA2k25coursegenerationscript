@@ -5,7 +5,7 @@ osm2tgc.py - headless OSM + LiDAR -> PGA TOUR 2K25 (.course) generator.
 A command-line re-implementation of the TGC-Designer-Tools workflow (2K25 fork), so a course can be
 generated from a script instead of the GUI:
 
-  1. load a flat, empty template course (e.g. Boreal.course)
+  1. load a flat, empty template course (e.g. Boreal.course, or a template of another theme)
   2. turn LiDAR ground points into terrain height stamps (optional)
   3. import holes and golf features from an OpenStreetMap .osm file
   4. detect trees from LiDAR vegetation points (optional) or from OSM
@@ -32,6 +32,21 @@ Example:
 
 Course coordinates: x = east, z = north, origin in the middle of the course (as in TGC-Designer-Tools).
 The game's maximum course size is 2000 m x 2000 m; a warning is printed if the data is larger.
+
+Using it anywhere in the world
+  * OSM: export an area around the course (openstreetmap.org Export, JOSM, Overpass). The holes need golf=hole ways
+    with ref (hole number) and ideally par, drawn from tee to green; tees, greens, fairways, bunkers, water are optional.
+    Large extracts and neighbouring courses are fine: features further than --feature-radius (400 m) from the holes are
+    ignored, and --hole-name-filter picks one course when several are mapped.
+  * Coordinates: the course is built in the LiDAR coordinate system if that is metric (national grids, UTM); for LiDAR in
+    feet or degrees, or when there is no LiDAR, it uses the UTM zone of the OSM area. Override with --epsg. If the LiDAR
+    has no coordinate system you are asked for the EPSG code (or pass --lidar-epsg). Feet are converted to metres.
+  * LiDAR: ground = class 2 and trees = classes 4,5 by default (--ground-class, --veg-classes). Unclassified data is
+    handled by using the lowest point per 2 m cell as ground, with trees then taken from OSM. Several tiles: merge them
+    with merge_laz.py or repeat --lidar.
+  * Trees and look come from the template's theme and your tgc_definitions.py. Pick another theme with --theme
+    (for example desert, tropical, countryside, temperate); the mix of tree types follows the theme's lists.
+  * Sun: inclination from the latitude, orientation flipped in the southern hemisphere (--sun-orientation to override).
 """
 import argparse, base64, copy, gzip, json, math, os, random, string, sys, time
 import xml.etree.ElementTree as ET
@@ -182,44 +197,172 @@ def placeholder(p): return new_spline(p, S_SURFACE1, 0.01, 0.2, True)     # buil
 
 
 # --------------------------------------------------------------------------- LiDAR
-def lidar_crs(files, override):
+def ask_epsg(header, osm_path):
+    """Ask the user for the EPSG code of LiDAR data that has none in its header. Checks the answer."""
+    from pyproj import CRS
+    lon0, lat0, lon1, lat1 = None, None, None, None
+    try:
+        b = ET.parse(osm_path).getroot().find("bounds")
+        if b is not None:
+            lon0, lat0, lon1, lat1 = (float(b.get(k)) for k in ("minlon", "minlat", "maxlon", "maxlat"))
+    except Exception:
+        pass
+    print("\nThe LiDAR file has no coordinate system (EPSG code) in its header.")
+    print(f"  Its coordinates run x {header.mins[0]:.0f}..{header.maxs[0]:.0f}, y {header.mins[1]:.0f}..{header.maxs[1]:.0f}")
+    print("  Examples: 3067 = ETRS-TM35FIN (Finland), 25832/25833 = ETRS89 UTM 32N/33N, 32632 = WGS 84 UTM 32N,")
+    print("            27700 = British National Grid, 2056 = Swiss LV95, 6350 = NAD83 CONUS Albers")
+    for attempt in range(3):
+        try:
+            ans = input("Enter the EPSG code of the LiDAR data (for example 3067): ").strip()
+        except EOFError:
+            sys.exit("No EPSG code available and no one to ask - pass it with --lidar-epsg CODE")
+        ans = ans.lower().replace("epsg:", "").replace("epsg", "").strip()
+        if not ans.isdigit():
+            print("  Please enter a number, for example 3067.")
+            continue
+        try:
+            crs = CRS.from_epsg(int(ans))
+        except Exception:
+            print(f"  EPSG:{ans} is not a known code.")
+            continue
+        if lon0 is not None:                                    # does the OSM area fall inside the file in this CRS?
+            cx, cy = Transformer.from_crs(4326, crs, always_xy=True).transform((lon0 + lon1) / 2, (lat0 + lat1) / 2)
+            m = 500.0
+            if not (header.mins[0] - m <= cx <= header.maxs[0] + m and header.mins[1] - m <= cy <= header.maxs[1] + m):
+                print(f"  With EPSG:{ans} ({crs.name}) the OSM area lies at x {cx:.0f}, y {cy:.0f}, outside this LiDAR file - probably the wrong code.")
+                continue
+        print(f"  Using EPSG:{ans} ({crs.name})")
+        return int(ans)
+    sys.exit("No valid EPSG code given. Run again with --lidar-epsg CODE")
+
+
+def lidar_crs(files, override, osm_path=None):
+    """pyproj CRS of the LiDAR data: --lidar-epsg, else the file header, else ask the user."""
+    from pyproj import CRS
     if override:
-        return override
+        return CRS.from_epsg(override)
     import laspy
     with laspy.open(files[0]) as rd:
-        crs = rd.header.parse_crs()
-    if crs is None or crs.to_epsg() is None:
-        sys.exit("LiDAR file has no CRS - pass --lidar-epsg (e.g. 3067)")
-    return crs.to_epsg()
+        header = rd.header
+        try:
+            crs = header.parse_crs()
+        except Exception:
+            crs = None
+    if crs is not None:
+        return crs
+    return CRS.from_epsg(ask_epsg(header, osm_path))
 
 
-def read_lidar(files, bbox, want_veg):
+def horizontal_crs(crs):
+    subs = list(getattr(crs, "sub_crs_list", []) or [])
+    return subs[0] if subs else crs
+
+
+def unit_factors(crs):
+    """(horizontal, vertical) metres per CRS unit. Without a vertical CRS the vertical unit is assumed equal to the horizontal one."""
+    h = horizontal_crs(crs)
+    try:
+        hf = float(h.axis_info[0].unit_conversion_factor) if h.axis_info else 1.0
+    except Exception:
+        hf = 1.0
+    if getattr(h, "is_geographic", False):
+        hf = 1.0                                                      # degrees: vertical is nearly always metres
+    subs = list(getattr(crs, "sub_crs_list", []) or [])
+    if len(subs) > 1 and subs[1].axis_info:
+        vf = float(subs[1].axis_info[0].unit_conversion_factor)
+    else:
+        vf = hf
+    return hf, vf
+
+
+def is_metric_projected(crs):
+    h = horizontal_crs(crs)
+    return bool(h.is_projected) and abs(unit_factors(crs)[0] - 1.0) < 1e-9
+
+
+def osm_center_lonlat(osm_path):
+    """Centre (lon, lat) of an OSM file: its <bounds>, else the mean of its nodes."""
+    lons, lats = [], []
+    for _, el in ET.iterparse(osm_path, events=("start",)):
+        if el.tag == "bounds":
+            return ((float(el.get("minlon")) + float(el.get("maxlon"))) / 2, (float(el.get("minlat")) + float(el.get("maxlat"))) / 2)
+        if el.tag == "node":
+            lons.append(float(el.get("lon"))); lats.append(float(el.get("lat")))
+    if not lons:
+        sys.exit("The OSM file has no <bounds> and no nodes")
+    return float(np.mean(lons)), float(np.mean(lats))
+
+
+def choose_work_crs(override_epsg, lidar, osm_path):
+    """Metric CRS the course is built in: --epsg, else the LiDAR CRS if it is metric, else the UTM zone of the OSM area."""
+    from pyproj import CRS
+    if override_epsg:
+        crs = CRS.from_epsg(override_epsg)
+        print(f"Working CRS: EPSG:{override_epsg} ({crs.name}), from --epsg")
+        return crs
+    if lidar is not None and is_metric_projected(lidar):
+        print(f"Working CRS: {lidar.name} (the LiDAR coordinate system)")
+        return lidar
+    lon, lat = osm_center_lonlat(osm_path)
+    zone = int((lon + 180.0) // 6.0) % 60 + 1
+    code = (32600 if lat >= 0 else 32700) + zone
+    crs = CRS.from_epsg(code)
+    why = "LiDAR is not in metres" if lidar is not None else "no LiDAR, chosen from the OSM location"
+    print(f"Working CRS: EPSG:{code} ({crs.name}), {why}")
+    return crs
+
+
+def read_lidar(files, bbox, want_veg, lidar, work, ground_class=2, veg_classes=(4, 5), ground_any=False):
+    """Read ground (and vegetation) points inside bbox (in the working CRS). Coordinates are returned in the working CRS in metres.
+
+    ground_any=True uses every non-noise point (for LiDAR without a ground classification).
+    """
     import laspy
+    same = lidar == work
+    to_work = None if same else Transformer.from_crs(lidar, work, always_xy=True)
+    hf, vf = unit_factors(lidar)
+    if same:
+        lb = bbox
+    else:                                                       # bounding box in LiDAR coordinates: transform the outline
+        t = np.linspace(0, 1, 21)
+        ox = np.concatenate([bbox[0] + (bbox[2] - bbox[0]) * t, np.full(21, bbox[2]), bbox[2] - (bbox[2] - bbox[0]) * t, np.full(21, bbox[0])])
+        oy = np.concatenate([np.full(21, bbox[1]), bbox[1] + (bbox[3] - bbox[1]) * t, np.full(21, bbox[3]), bbox[3] - (bbox[3] - bbox[1]) * t])
+        lx, ly = Transformer.from_crs(work, lidar, always_xy=True).transform(ox, oy)
+        lb = (float(np.min(lx)), float(np.min(ly)), float(np.max(lx)), float(np.max(ly)))
     g, v = [[], [], []], [[], [], []]
     for f in files:
         with laspy.open(f) as rd:
             for ch in rd.chunk_iterator(2_000_000):
                 x, y = np.asarray(ch.x), np.asarray(ch.y)
-                inb = (x >= bbox[0]) & (x <= bbox[2]) & (y >= bbox[1]) & (y <= bbox[3])
+                inb = (x >= lb[0]) & (x <= lb[2]) & (y >= lb[1]) & (y <= lb[3])
                 if not inb.any():
                     continue
                 c, z = np.asarray(ch.classification), np.asarray(ch.z)
-                m = inb & (c == 2)
-                for k, arr in enumerate((x[m], y[m], z[m])): g[k].append(arr)
-                if want_veg:
-                    m = inb & ((c == 4) | (c == 5))
-                    for k, arr in enumerate((x[m], y[m], z[m])): v[k].append(arr)
+                gm = inb & (~np.isin(c, (7, 18)) if ground_any else (c == ground_class))
+                vm = (inb & np.isin(c, veg_classes)) if want_veg else None
+                for m, dst in ((gm, g), (vm, v)):
+                    if m is None or not m.any():
+                        continue
+                    xs_, ys_ = x[m], y[m]
+                    if to_work is not None:
+                        xs_, ys_ = to_work.transform(xs_, ys_)
+                    dst[0].append(np.asarray(xs_)); dst[1].append(np.asarray(ys_)); dst[2].append(z[m] * vf)
     cat = lambda lst: [np.concatenate(a) if a else np.array([]) for a in lst]
     return cat(g), cat(v)
 
 
-def grid_ground(gx, gy, gz, res):
+def grid_ground(gx, gy, gz, res, use_min=False):
     x0, y0 = gx.min(), gy.min()
     nx, ny = int((gx.max() - x0) / res) + 1, int((gy.max() - y0) / res) + 1
     S, N = np.zeros((ny, nx)), np.zeros((ny, nx))
     ix, iy = ((gx - x0) / res).astype(int), ((gy - y0) / res).astype(int)
-    np.add.at(S, (iy, ix), gz); np.add.at(N, (iy, ix), 1)
-    H = np.where(N > 0, S / np.maximum(N, 1), np.nan)
+    if use_min:                                  # unclassified data: the lowest point in each cell approximates the ground
+        S[:] = np.inf
+        np.minimum.at(S, (iy, ix), gz); np.add.at(N, (iy, ix), 1)
+        H = np.where(N > 0, S, np.nan)
+    else:
+        np.add.at(S, (iy, ix), gz); np.add.at(N, (iy, ix), 1)
+        H = np.where(N > 0, S / np.maximum(N, 1), np.nan)
     idx = distance_transform_edt(np.isnan(H), return_distances=False, return_indices=True)
     return gaussian_filter(H[tuple(idx)], 1.0), x0, y0
 
@@ -338,7 +481,10 @@ addEventListener('resize',size);size();
 TREE_FAMILIES = [("birch", "European white birch", ("white_birch", "birch")), ("maple", "Red maple", ("maple",)),
                  ("spruce", "Norway spruce", ("spruce",)), ("scots", "Scots pine", ("scotspine", "scots_pine")),
                  ("whitepine", "Eastern white pine", ("white_pine",)), ("douglas", "Douglas fir", ("douglas",)),
-                 ("conifer", "Generic conifer", ("generic_conifer", "conifer")), ("other", "Other tree", ())]
+                 ("conifer", "Conifer / cedar", ("generic_conifer", "conifer", "cedar", "cypress", "fir", "pine")),
+                 ("palm", "Palm", ("palm", "coconut")),
+                 ("broadleaf", "Broadleaf tree", ("elm", "oak", "aspen", "poplar", "popular", "cherry", "jungle", "afghan", "ash", "beech", "linden", "walnut", "tree")),
+                 ("other", "Other tree", ())]
 
 
 def tree_family(path):
@@ -404,6 +550,8 @@ def tree_templates():
     m = M(); m.prism(0, .15, .06, TRUNK); m.tiers(.12, 3, (70, 128, 74), r0=1.0); fin("whitepine", m, (70, 128, 74))
     m = M(); m.prism(0, .1, .06, TRUNK); m.tiers(.06, 4, (36, 92, 52), r0=.95); fin("douglas", m, (36, 92, 52))
     m = M(); m.prism(0, .12, .06, TRUNK); m.cone(.1, 1.0, 1.0, (48, 108, 62)); fin("conifer", m, (48, 108, 62))
+    m = M(); m.prism(0, .6, .05, (130, 100, 70)); m.blob(.8, .75, .13, (80, 150, 70)); fin("palm", m, (80, 150, 70))
+    m = M(); m.prism(0, .4, .07, TRUNK); m.blob(.66, 1.0, .34, (100, 150, 72)); fin("broadleaf", m, (100, 150, 72))
     m = M(); m.prism(0, .35, .06, TRUNK); m.blob(.62, .8, .3, (92, 140, 70)); fin("other", m, (92, 140, 70))
     return out
 
@@ -563,8 +711,12 @@ def main():
     ap.add_argument("--out", help="output .course file")
     ap.add_argument("--name", default="Generated Course")
     ap.add_argument("--lidar", action="append", default=[], help="LAZ/LAS file (repeatable, optional)")
-    ap.add_argument("--lidar-epsg", type=int, help="metric CRS of the LiDAR if the header has none")
-    ap.add_argument("--epsg", type=int, default=3067, help="metric CRS when no LiDAR is given (default 3067)")
+    ap.add_argument("--lidar-epsg", type=int, help="EPSG code of the LiDAR data; if omitted and the file has none, you are asked for it")
+    ap.add_argument("--epsg", type=int, help="working metric CRS (default: the LiDAR CRS if metric, else the UTM zone of the OSM area)")
+    ap.add_argument("--ground-class", type=int, default=2, help="LAS class of ground points (default 2)")
+    ap.add_argument("--veg-classes", default="4,5", help="LAS classes used for trees, comma separated (default 4,5; use 3,4,5 to include low vegetation)")
+    ap.add_argument("--feature-radius", type=float, default=400.0, help="ignore OSM features further than this from any hole, metres (default 400, 0 = keep everything)")
+    ap.add_argument("--sun-orientation", type=float, help="sun orientation (default 0 north hemisphere, 180 south hemisphere)")
     ap.add_argument("--res", type=float, default=2.0, help="terrain stamp spacing in metres (default 2)")
     ap.add_argument("--smoothing", type=int, default=1, choices=[0, 1, 2, 3],
                     help="terrain brush as in TGC-Designer-Tools: 0 hard square, 1 soft square (default), 2 medium circle, 3 soft circle")
@@ -586,10 +738,10 @@ def main():
     ap.add_argument("--course-version", type=int, default=25, help="key into version_tags (25 = PGA 2K25 format, default)")
     ap.add_argument("--theme", help="theme id or name from the definitions (default: the template's theme)")
     ap.add_argument("--no-tree-variety", action="store_true", help="use only the first normal tree of the theme")
-    ap.add_argument("--conifer-ratio", type=float, default=0.75, help="share of trees taken from the theme's skinny (conifer) list")
+    ap.add_argument("--conifer-ratio", type=float, help="share of trees taken from the theme's skinny list (default: its share of the theme's tree types)")
     ap.add_argument("--tree-scale", type=float, help="override meters-to-scale factor (default DEFAULT_TREE_METERS_TO_TGC, 0.04)")
     ap.add_argument("--list-trees", action="store_true", help="print the trees that would be used for the theme, then exit")
-    ap.add_argument("--version", action="version", version="osm2tgc 1.5")
+    ap.add_argument("--version", action="version", version="osm2tgc 2.0")
     a = ap.parse_args()
     if not a.out and not a.list_trees:
         ap.error("--out is required")
@@ -597,19 +749,24 @@ def main():
     TAG = DEF["tags"]
 
     rnd, nrnd = random.Random(a.seed), np.random.default_rng(a.seed)
-    epsg = lidar_crs(a.lidar, a.lidar_epsg) if a.lidar else a.epsg
+    lidar_c = lidar_crs(a.lidar, a.lidar_epsg, a.osm) if a.lidar else None
+    epsg = choose_work_crs(a.epsg, lidar_c, a.osm)
     tr = Transformer.from_crs(4326, epsg, always_xy=True)
+    veg_classes = tuple(int(c) for c in a.veg_classes.split(",") if c.strip())
 
     # ---------------------------------------------------------------- OSM
     print("Reading OSM ...")
     root = ET.parse(a.osm).getroot()
-    nodes, tree_nodes = {}, []
+    ids, lons, lats, tree_ids = [], [], [], []
     for n in root.iter("node"):
-        p = tr.transform(float(n.get("lon")), float(n.get("lat")))
-        nodes[n.get("id")] = p
+        ids.append(n.get("id")); lons.append(float(n.get("lon"))); lats.append(float(n.get("lat")))
         for k in n.findall("tag"):
             if k.get("k") == "natural" and k.get("v") == "tree":
-                tree_nodes.append(p)
+                tree_ids.append(n.get("id"))
+    NX, NY = tr.transform(np.array(lons), np.array(lats))
+    nodes = dict(zip(ids, zip(NX.tolist(), NY.tolist())))
+    tree_nodes = [nodes[i_] for i_ in tree_ids]
+    del ids, lons, lats, NX, NY
     way_by_id, ways = {}, []
     for w in root.iter("way"):
         tg = {k.get("k"): k.get("v") for k in w.findall("tag")}
@@ -674,10 +831,7 @@ def main():
         built[num] = {"par": par, "wp": wp, "length": d(wp[0], wp[1]) + d(wp[1], wp[2])}
     print(f"  {len(built)} holes, par {sum(max(h['par'], 0) for h in built.values())}")
 
-    allp = [p for h in built.values() for p in h["wp"]]
-    for t, p, c in ways:
-        if t.get("golf") in ("fairway", "green", "tee", "bunker", "water_hazard", "rough"):
-            allp += p
+    allp = [p for h in built.values() for p in h["wp"]]          # the course is centred on its holes (an OSM file may hold much more)
     cx = (min(p[0] for p in allp) + max(p[0] for p in allp)) / 2
     cy = (min(p[1] for p in allp) + max(p[1] for p in allp)) / 2
     ext_x = max(p[0] for p in allp) - min(p[0] for p in allp)
@@ -686,6 +840,8 @@ def main():
         print(f"  WARNING: course is {ext_x:.0f} x {ext_z:.0f} m; the game maximum is 2000 x 2000 m")
     L = lambda p: (p[0] - cx, p[1] - cy)
     lat0 = Transformer.from_crs(epsg, 4326, always_xy=True).transform(cx, cy)[1]
+    hole_union = unary_union([LineString([L(q) for q in h["wp"]]) for h in built.values()])
+    skipped_far = 0
 
     # ---------------------------------------------------------------- features -> splines
     splines, polys = [], {k: [] for k in ("fairway", "green", "bunker", "water", "path", "wood", "tee")}
@@ -693,6 +849,13 @@ def main():
         g, nat, hw, ww, bld = t.get("golf"), t.get("natural"), t.get("highway"), t.get("waterway"), t.get("building")
         lp = [L(q) for q in p]
         area = t.get("area") == "yes" or c
+        if a.feature_radius > 0 and len(lp) >= 2:                  # ignore other courses / the rest of a large OSM extract
+            geom = Polygon(lp).buffer(0) if (c and len(lp) >= 4) else LineString(lp)
+            if geom.is_empty:
+                geom = LineString(lp)
+            if hole_union.distance(geom) > a.feature_radius:
+                skipped_far += 1
+                continue
         if g is not None:
             if g == "green":
                 splines.append(green(lp)); polys["green"].append(lp)
@@ -726,7 +889,8 @@ def main():
                 splines.append(cartpath(lp, area))
             elif t.get("foot") != "no" and hw not in ("motorway", "motorway_link", "trunk", "trunk_link"):
                 splines.append(walkpath(lp, area))
-    print(f"  splines: {len(splines)}  ({', '.join(f'{k} {len(v)}' for k, v in polys.items() if v)})")
+    print(f"  splines: {len(splines)}  ({', '.join(f'{k} {len(v)}' for k, v in polys.items() if v)})"
+          + (f", {skipped_far} features further than {a.feature_radius:.0f} m from the holes ignored" if skipped_far else ""))
 
     # ---------------------------------------------------------------- terrain
     hole_lines = [LineString([L(q) for q in h["wp"]]) for h in built.values()]
@@ -738,19 +902,27 @@ def main():
     want_veg = a.trees in ("auto", "lidar") and bool(a.lidar)
     if a.lidar:
         print("Reading LiDAR ...")
-        (gx, gy, gz), (vx, vy, vz) = read_lidar(a.lidar, (minx + cx - pad, minz + cy - pad, maxx + cx + pad, maxz + cy + pad), want_veg)
+        bbox = (minx + cx - pad, minz + cy - pad, maxx + cx + pad, maxz + cy + pad)
+        (gx, gy, gz), (vx, vy, vz) = read_lidar(a.lidar, bbox, want_veg, lidar_c, epsg, a.ground_class, veg_classes)
+        use_min = False
         if len(gx) == 0:
-            print("  WARNING: no ground points inside the course area - terrain will be flat")
+            print(f"  no points with class {a.ground_class} (ground) in the course area - using the lowest point per 2 m cell as ground")
+            (gx, gy, gz), _ = read_lidar(a.lidar, bbox, False, lidar_c, epsg, ground_any=True)
+            use_min, want_veg, vx = True, False, np.array([])
+        if len(gx) == 0:
+            print("  WARNING: no LiDAR points inside the course area - terrain will be flat. Check that the LiDAR covers the OSM area.")
         else:
             print(f"  ground points {len(gx):,}   vegetation points {len(vx):,}")
-            H, hx0, hy0 = grid_ground(gx, gy, gz, 2.0)
+            H, hx0, hy0 = grid_ground(gx, gy, gz, 2.0, use_min)
             gxs, gys = hx0 + np.arange(H.shape[1]) * 2.0, hy0 + np.arange(H.shape[0]) * 2.0
             itp = RegularGridInterpolator((gys, gxs), H, bounds_error=False, fill_value=None)
-            ground = lambda x, y: itp(np.stack([np.clip(y, gys[0], gys[-1]), np.clip(x, gxs[0], gxs[-1])], -1))   # CRS coords
+            ground = lambda x, y: itp(np.stack([np.clip(y, gys[0], gys[-1]), np.clip(x, gxs[0], gxs[-1])], -1))   # working-CRS metres
             if want_veg and len(vx) > 100:
                 veg_trees = detect_trees(vx, vy, vz, ground, a.tree_min_dist)
                 print(f"  LiDAR trees found: {len(veg_trees):,}")
-    elev_of = (lambda x, z: ground(x + cx, z + cy)) if ground else (lambda x, z: np.zeros(np.shape(x)))
+            elif want_veg:
+                print(f"  no vegetation points (classes {','.join(map(str, veg_classes))}) - trees will come from OSM instead")
+    elev_of = (lambda x, z: ground(x + cx, z + cy)) if ground else (lambda x, z: np.full(np.shape(x), a.buffer_height))
 
     brush = {0: (72, 1.0), 1: (15, 4.0), 2: (9, 3.0), 3: (10, 3.0)}[a.smoothing]
     if DEF["brushes"] and brush[0] not in DEF["brushes"]:
@@ -801,10 +973,12 @@ def main():
         cd["theme"] = theme
     normal, skinny = tree_sets(theme)
     if not normal and not skinny:
-        print(f"  WARNING: no trees defined for theme {theme} ({DEF['themes'].get(theme, '?')}) in the definitions - using built-in boreal trees")
+        print(f"  WARNING: no trees defined for theme {theme} ({DEF['themes'].get(theme, '?')}) - pass --definitions with tree lists for it. Using built-in boreal trees")
         normal, skinny = list(BROADLEAF), list(CONIFERS)
     scale_factor = a.tree_scale or DEF["scale_factor"]
-    print(f"  theme {theme} ({DEF['themes'].get(theme, '?')}): {len(normal)} normal + {len(skinny)} skinny tree types, scale {scale_factor} per metre")
+    conifer_ratio = a.conifer_ratio if a.conifer_ratio is not None else (len(skinny) / max(len(normal) + len(skinny), 1))
+    conifer_ratio = float(np.clip(conifer_ratio, 0.0, 1.0)) if (normal and skinny) else (1.0 if skinny else 0.0)
+    print(f"  theme {theme} ({DEF['themes'].get(theme, '?')}): {len(normal)} normal + {len(skinny)} skinny tree types, scale {scale_factor} per metre, skinny share {conifer_ratio:.2f}")
     if a.list_trees:
         for t_ in normal: print("  normal :", t_.split("/")[-1])
         for t_ in skinny: print("  skinny :", t_.split("/")[-1])
@@ -841,7 +1015,7 @@ def main():
             print(f"  trees thinned to --max-trees {a.max_trees}")
         by = {}
         for x, z, r, h in arr:
-            skinny_pick = bool(skinny) and (not normal or nrnd.random() < a.conifer_ratio)
+            skinny_pick = bool(skinny) and (not normal or nrnd.random() < conifer_ratio)
             pool = skinny if skinny_pick else normal
             kinds.append(1 if skinny_pick else 0)
             if a.no_tree_variety:
@@ -861,8 +1035,10 @@ def main():
     # template constants as set by the original tool: hole sizes zero so nothing is auto-generated over the OSM shapes
     cd.update(flattenFairways=False, flattenGreens=False, greenSpeed=0.136312455, greenFirmness=0.20308432,
               roughRadius=0.0, heavyRoughRadius=0.0, fairwayRadius=0.0, greenRadius=0.0, teeRadius=0.0,
-              hazardGreenCount=0.0, hazardFairwayCount=0.0, sunOrientation=0.0)
-    cd["sunInclination"] = (90.0 - lat0 + 23.5) if lat0 >= 23.5 else 90.0 - lat0
+              hazardGreenCount=0.0, hazardFairwayCount=0.0,
+              sunOrientation=a.sun_orientation if a.sun_orientation is not None else (0.0 if lat0 >= 0 else 180.0))
+    alat = abs(lat0)                                                  # same formula as the original tool, mirrored for the southern hemisphere
+    cd["sunInclination"] = (90.0 - alat + 23.5) if alat >= 23.5 else 90.0 - alat
     Vp = lambda p: {"x": round(L(p)[0], 3), "y": 0.0, "z": round(L(p)[1], 3)}
     cd[TAG["holes"]] = []
     for num in sorted(built):
